@@ -82,6 +82,21 @@ class Assistant:
         self.model.eval()
         self.device = self.model.device
         self.codec = SnacCodec(device=self.device)
+        self.speakers = self.model.speech_generator.speakers if self.has_talker else []
+        if self.speakers and getattr(args, "speakers", None):
+            offered = args.speakers.split(",")
+            unknown = set(offered) - set(self.speakers)
+            if unknown:
+                raise ValueError(f"--speakers {sorted(unknown)} not in the talker's {self.speakers}")
+            self.speakers = offered
+
+    def talker_kwargs(self, temperature, speaker=None):
+        kwargs = {"temperature": temperature, "max_tokens": self.args.max_units,
+                  "fast": getattr(self.args, "fast_talker", False)}
+        speaker = speaker or getattr(self.args, "speaker", None)
+        if speaker and self.speakers:
+            kwargs["speaker"] = speaker
+        return kwargs
 
     @torch.no_grad()
     def encode(self, path):
@@ -112,7 +127,8 @@ class Assistant:
         conv.append_message(conv.roles[1], None)
         return tokenizer_speech_token(conv.get_prompt(), self.tokenizer, return_tensors="pt")[None].to(self.device)
 
-    def stream(self, features, answers, user_turns, temperature, top_p, talker_temperature, text_only=False):
+    def stream(self, features, answers, user_turns, temperature, top_p, talker_temperature, text_only=False,
+               speaker=None):
         """Yield (answer text so far, new 24 kHz samples) while generating.
 
         features: one entry per spoken user turn, in order; user_turns: see user_prompt.
@@ -129,8 +145,7 @@ class Assistant:
             max_new_tokens=self.args.max_new_tokens,
             temperature=temperature,
             top_p=top_p,
-            talker_kwargs={"temperature": talker_temperature, "max_tokens": self.args.max_units,
-                           "fast": getattr(self.args, "fast_talker", False)},
+            talker_kwargs=self.talker_kwargs(talker_temperature, speaker),
         )
         for kind, ids in events:
             if kind == "text":
@@ -206,7 +221,7 @@ def build_demo(assistant):
     first_segment = int(assistant.args.first_segment_seconds * SNAC_SAMPLE_RATE)
 
     def respond(audio_path, user_text, instruction, text_only, transcribe_first, chat, turns, temperature, top_p,
-                talker_temperature):
+                talker_temperature, speaker):
         user_text = (user_text or "").strip()
         if not audio_path and not user_text:
             yield chat, None, turns, None, user_text
@@ -229,7 +244,7 @@ def build_demo(assistant):
         yield chat, wav_stream_header() if speak and not gradio5 else None, turns, None, ""
         pieces, text, pending, sent = [], "", [], False
         for text, audio in assistant.stream(features, answers, user_turns, temperature, top_p,
-                                            talker_temperature, text_only=text_only):
+                                            talker_temperature, text_only=text_only, speaker=speaker):
             chat[-1]["content"] = text
             pieces.append(audio)
             if not gradio5:
@@ -279,9 +294,12 @@ def build_demo(assistant):
             temperature = gr.Slider(0.0, 1.0, value=0.0, step=0.05, label="LLM temperature (0 = greedy)")
             top_p = gr.Slider(0.1, 1.0, value=0.9, step=0.05, label="LLM top-p")
             talker_temperature = gr.Slider(0.1, 1.2, value=0.7, step=0.05, label="Talker temperature")
+            speakers = assistant.speakers or [""]
+            speaker = gr.Dropdown(speakers, value=getattr(assistant.args, "speaker", None) or speakers[0], label="Ahotsa",
+                                  visible=bool(assistant.speakers))
 
         inputs = [audio_in, user_text, instruction, text_only, transcribe_first, chat, turns, temperature, top_p,
-                  talker_temperature]
+                  talker_temperature, speaker]
         outputs = [chat, audio_out, turns, audio_in, user_text]
         # Answer as soon as the recording stops; uploads go through the button.
         audio_in.stop_recording(respond, inputs, outputs)
@@ -323,6 +341,8 @@ def main():
     parser.add_argument("--max_units", type=int, default=4096, help="talker tokens per answer (~50 s)")
     parser.add_argument("--chunk-frames", type=int, default=4, help="SNAC frames (~85 ms each) per audio chunk")
     parser.add_argument("--fast-talker", action="store_true", help="talker decoding with a CUDA graph per token")
+    parser.add_argument("--speaker", help="talker voice (multi-speaker talkers; default: the first in talker_speakers)")
+    parser.add_argument("--speakers", help="comma-separated voices to offer in the menu (default: all)")
     parser.add_argument("--first-chunk-frames", type=int, default=2)
     parser.add_argument("--segment-seconds", type=float, default=1.5,
                         help="Gradio 5+ only: shortest audio segment sent to the browser")

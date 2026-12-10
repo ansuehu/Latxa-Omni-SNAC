@@ -10,6 +10,11 @@ With the LLM frozen, checkpoints hold only the talker (talker.safetensors, ~2 GB
 plus a config whose talker_base_model points at the Stage 1 checkpoint; the
 DeepSpeed resume state also leaves the frozen weights out. load_pretrained_model
 and create_model rebuild the full model from the two.
+
+With --talker-speakers (or talker_speakers in --talker-config) the talker is
+multi-speaker: each row's last-turn ``speaker`` picks the speaker embedding, and an
+empty speaker is the first (default) one. A single-speaker Stage 2 checkpoint can be
+continued this way; only the speaker embedding starts fresh.
 """
 
 import argparse
@@ -45,9 +50,19 @@ class Stage2Dataset(Stage1Dataset):
             path = self.data_root / path
         return path
 
+    def speaker(self, index):
+        """Speaker name of the spoken answer ("" when the row has none)."""
+        return self.turns(index)[-1].get("speaker") or ""
+
     def __getitem__(self, index):
         item = super().__getitem__(index)
         item["tgt_units"] = torch.from_numpy(np.load(self.snac_path(index)).astype(np.int64))
+        speakers = getattr(self.model_config, "talker_speakers", None)
+        if speakers:
+            name = self.speaker(index)
+            if name and name not in speakers:
+                raise ValueError(f"row {index}: speaker {name!r} is not in talker_speakers {speakers}")
+            item["speaker"] = speakers.index(name) if name else 0
         return item
 
 
@@ -56,6 +71,8 @@ def collate_fn(batch, pad_token_id):
     out["tgt_units"] = pad_sequence(
         [row["tgt_units"] for row in batch], batch_first=True, padding_value=IGNORE_INDEX
     )
+    if "speaker" in batch[0]:
+        out["speakers"] = torch.tensor([row["speaker"] for row in batch], dtype=torch.long)
     return out
 
 
@@ -76,6 +93,8 @@ def synthesize_reference(model, dataset, index, codec, **talker_kwargs):
     mask = last_answer_mask(labels[0])
     text_embeds = model.get_model().embed_tokens(labels[0][mask])
     cond = model.speech_generator.fuse(hidden[mask], text_embeds)
+    if model.speech_generator.speakers:
+        talker_kwargs.setdefault("speaker", dataset.speaker(index) or None)
     return codec.decode(model.speech_generator.generate_units(cond, **talker_kwargs))
 
 
@@ -205,6 +224,12 @@ def train_model(args):
         init_talker = args.talker_init_from
     else:
         init_talker = None
+    if args.talker_speakers:
+        speakers = args.talker_speakers.split(",")
+        current = getattr(model_config, "talker_speakers", None)
+        if current and current != speakers:
+            raise ValueError(f"checkpoint talker has speakers {current}, not {speakers}")
+        model_config.talker_speakers = speakers
     model_config.tune_speech_generator_only = not args.tune_llm
     if (getattr(model_config, "talker_attn_implementation", None) == "flash_attention_2"
             and importlib.util.find_spec("flash_attn") is None):
@@ -294,6 +319,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-path", required=True, help="Stage 1 (or Stage 2) checkpoint")
     parser.add_argument("--talker-config", default="configs/talker-snac.json")
+    parser.add_argument("--talker-speakers",
+                        help="comma-separated speaker names for a multi-speaker talker, the default first")
     parser.add_argument("--talker-init-from", help="pretrained Llama for the talker decoder, e.g. meta-llama/Llama-3.2-1B")
     parser.add_argument("--train-file", required=True)
     parser.add_argument("--data-root")

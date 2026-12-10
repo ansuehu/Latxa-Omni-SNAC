@@ -153,4 +153,5 @@ if __name__ == "__main__":
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--top_p", type=float, default=1.0)
     parser.add_argument("--talker_temperature", type=float, default=0.7)
+    parser.add_argument("--speaker", help="talker voice (multi-speaker talkers; default: the first in talker_speakers)")
     main(parser.parse_args())

@@ -58,7 +58,8 @@ def main(args):
                 max_new_tokens=args.max_new_tokens,
                 use_cache=True,
                 pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
-                talker_kwargs={"temperature": args.talker_temperature, "max_tokens": args.max_units},
+                talker_kwargs={"temperature": args.talker_temperature, "max_tokens": args.max_units,
+                               **({"speaker": args.speaker} if args.speaker else {})},
             )
             wav_path = wav_dir / f"{item['id']}.wav"
             sf.write(wav_path, codec.decode(units), SNAC_SAMPLE_RATE)
@@ -81,5 +82,6 @@ if __name__ == "__main__":
     parser.add_argument("--top_p", type=float, default=None)
     parser.add_argument("--max_new_tokens", type=int, default=512)
     parser.add_argument("--talker_temperature", type=float, default=0.7)
+    parser.add_argument("--speaker", help="talker voice (multi-speaker talkers; default: the first in talker_speakers)")
     parser.add_argument("--max_units", type=int, default=4096)
     main(parser.parse_args())

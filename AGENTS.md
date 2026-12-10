@@ -7,7 +7,7 @@
 - `train/`: `stage1.py` (thinker) and `stage2.py` (talker; `--tune_llm` for joint training).
 - `infer/`, `serve/` and `evaluate/`.
 
-`dataset_generation/` builds the multi-task data and encodes answer audio into flat SNAC tokens (`dump_snac_tokens.py`). `docs/TRAINING_PLAN.md` holds the design and the staged plan.
+`dataset_generation/` builds the multi-task data and encodes answer audio into flat SNAC tokens (`dump_snac_tokens.py`). `docs/HANDOVER.md` is the entry point, `docs/guide/` holds the detailed reference and `docs/plans/IDEAL_SETUP.md` the plan.
 
 ## Environment
 

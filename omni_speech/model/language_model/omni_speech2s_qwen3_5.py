@@ -51,6 +51,7 @@ class OmniSpeech2SQwen3_5ForCausalLM(OmniSpeechQwen3_5ForCausalLM):
         speech: Optional[torch.FloatTensor] = None,
         speech_lengths: Optional[torch.LongTensor] = None,
         tgt_units: Optional[torch.LongTensor] = None,
+        speakers: Optional[torch.LongTensor] = None,
         **kwargs,
     ):
         if tgt_units is None:
@@ -91,7 +92,7 @@ class OmniSpeech2SQwen3_5ForCausalLM(OmniSpeechQwen3_5ForCausalLM):
                     position_ids=position_ids,
                     use_cache=False,
                 ).last_hidden_state
-            loss = self.speech_generator(hidden, labels, text_embeds.detach(), tgt_units)
+            loss = self.speech_generator(hidden, labels, text_embeds.detach(), tgt_units, speakers)
             logits = None
         else:
             llm_output = Qwen3_5ForCausalLM.forward(
@@ -104,7 +105,7 @@ class OmniSpeech2SQwen3_5ForCausalLM(OmniSpeechQwen3_5ForCausalLM):
                 output_hidden_states=True,
             )
             talker_loss = self.speech_generator(
-                llm_output.hidden_states[-1], labels, text_embeds, tgt_units
+                llm_output.hidden_states[-1], labels, text_embeds, tgt_units, speakers
             )
             loss = llm_output.loss + talker_loss * self.config.talker_loss_weight
             logits = llm_output.logits

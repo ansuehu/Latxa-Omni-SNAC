@@ -41,7 +41,12 @@ def load_talker_weights(model, model_path):
 
     state = load_file(os.path.join(model_path, TALKER_WEIGHTS_NAME))
     prefix = "speech_generator."
-    model.speech_generator.load_state_dict({k[len(prefix):]: v for k, v in state.items()})
+    missing, unexpected = model.speech_generator.load_state_dict(
+        {k[len(prefix):]: v for k, v in state.items()}, strict=False)
+    # A single-speaker talker checkpoint can start a multi-speaker one: only the speaker embedding is new.
+    missing = [k for k in missing if not k.startswith("speaker_embed.")]
+    if missing or unexpected:
+        raise RuntimeError(f"talker weights mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
 
 
 QWEN3_5_MODEL_TYPES = ("qwen3_5_text", "omni_speech_qwen3_5", "omni_speech2s_qwen3_5")

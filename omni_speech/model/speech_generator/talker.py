@@ -15,6 +15,10 @@ Two sequence layouts:
   SNAC frames) and W / R must stay below the real audio-tokens-per-text-token
   ratio (measured 12-15 on the OmniVoice InstructS2S answers) so text
   always stays ahead of audio.
+
+With ``talker_speakers`` in the config (a list of names, the first one the default),
+a learned speaker embedding is the first position of every sequence in both layouts.
+It is an input only, never predicted. Without it the talker is single-speaker, as before.
 """
 
 from itertools import islice
@@ -185,6 +189,28 @@ class SpeechGeneratorSNAC(nn.Module):
         self.text_proj = nn.Linear(config.hidden_size, dim)
         self.gate = nn.Linear(2 * dim, dim)
         self.lm_head = nn.Linear(dim, TALKER_VOCAB, bias=False)
+        self.speakers = list(getattr(config, "talker_speakers", None) or [])
+        if self.speakers:
+            self.speaker_embed = nn.Embedding(len(self.speakers), dim)
+
+    def speaker_id(self, speaker):
+        """Index of a speaker name (or index); None or "" is the default, the first speaker."""
+        if isinstance(speaker, int):
+            return speaker
+        if not speaker:
+            return 0
+        if speaker not in self.speakers:
+            raise ValueError(f"unknown talker speaker {speaker!r}; this talker has {self.speakers}")
+        return self.speakers.index(speaker)
+
+    def speaker_row(self, speaker, device):
+        """(1, dim) speaker embedding, or None for a single-speaker talker."""
+        if not self.speakers:
+            if speaker:
+                raise ValueError("this talker has no speakers (no talker_speakers in its config)")
+            return None
+        index = torch.tensor([self.speaker_id(speaker)], device=device)
+        return self.speaker_embed(index).to(self.gate.weight.dtype)
 
     def load_pretrained_decoder(self, model_name_or_path):
         """Start the decoder from a pretrained Llama (its token embeddings are not reused)."""
@@ -208,23 +234,30 @@ class SpeechGeneratorSNAC(nn.Module):
         cond_rows = cond[cond_index.clamp(min=0)]
         return torch.where((cond_index >= 0).unsqueeze(-1), cond_rows, embeds)
 
-    def forward(self, hidden, labels, text_embeds, tgt_units):
+    def forward(self, hidden, labels, text_embeds, tgt_units, speakers=None):
         """Mean next-token loss over audio tokens and EOS.
 
         hidden / text_embeds: (B, L, H) LLM last hidden states and token embeddings,
         labels: (B, L) LLM labels after speech expansion, tgt_units: (B, N) flat SNAC
-        tokens of the final assistant turn, padded with IGNORE_INDEX.
+        tokens of the final assistant turn, padded with IGNORE_INDEX, speakers: (B,)
+        speaker indices (default speaker when None; ignored by a single-speaker talker).
         """
         device = hidden.device
         seq_embeds, seq_labels = [], []
-        for h, lab, emb, units in zip(hidden, labels, text_embeds, tgt_units):
+        for i, (h, lab, emb, units) in enumerate(zip(hidden, labels, text_embeds, tgt_units)):
             mask = last_answer_mask(lab)
             cond = self.fuse(h[mask], emb[mask])
             tokens, cond_index, targets = build_layout(
                 cond.shape[0], units[units != IGNORE_INDEX], self.layout, self.read, self.write
             )
-            seq_embeds.append(self.embed_layout(cond, tokens.to(device), cond_index.to(device)))
-            seq_labels.append(targets.to(device))
+            embeds = self.embed_layout(cond, tokens.to(device), cond_index.to(device))
+            targets = targets.to(device)
+            if self.speakers:
+                speaker = 0 if speakers is None else int(speakers[i])
+                embeds = torch.cat([self.speaker_row(speaker, device).to(embeds.dtype), embeds])
+                targets = torch.cat([targets.new_full((1,), IGNORE_INDEX), targets])
+            seq_embeds.append(embeds)
+            seq_labels.append(targets)
         lengths = torch.tensor([len(x) for x in seq_labels], device=device)
         inputs_embeds = pad_sequence(seq_embeds, batch_first=True)
         targets = pad_sequence(seq_labels, batch_first=True, padding_value=IGNORE_INDEX)
@@ -274,13 +307,14 @@ class SpeechGeneratorSNAC(nn.Module):
 
     @torch.no_grad()
     def stream_units(self, conds, max_tokens=4096, temperature=0.7, top_k=50, top_p=0.95,
-                     repetition_penalty=1.1, fast=False, max_conds=4096):
+                     repetition_penalty=1.1, fast=False, max_conds=4096, speaker=None):
         """Yield flat SNAC tokens.
 
         ``conds`` is an iterable of (dim,) condition vectors from ``fuse``. It may be a
         generator fed by the LLM as it decodes, so audio starts after ``read`` tokens.
         ``fast`` decodes with FastTalkerDecoder (a CUDA graph per token on GPU), sized for
-        ``max_tokens`` audio tokens plus ``max_conds`` conditions.
+        ``max_tokens`` audio tokens plus ``max_conds`` conditions. ``speaker`` is a name from
+        ``talker_speakers`` (default: the first) for a multi-speaker talker.
         """
         from transformers import DynamicCache
 
@@ -292,7 +326,7 @@ class SpeechGeneratorSNAC(nn.Module):
             return self.decoder.embed_tokens(torch.tensor([token], device=device))
 
         if fast:
-            decoder, position = self.fast_decoder(max_tokens + max_conds + 2), 0
+            decoder, position = self.fast_decoder(max_tokens + max_conds + 3), 0
 
             def step(embeds):
                 nonlocal position
@@ -325,15 +359,24 @@ class SpeechGeneratorSNAC(nn.Module):
             return token
 
         conds = iter(conds)
+        speaker_row = self.speaker_row(speaker, device)
+
+        def with_speaker(embeds):
+            # The speaker embedding goes in front of the first step only.
+            nonlocal speaker_row
+            if speaker_row is not None:
+                embeds, speaker_row = torch.cat([speaker_row.to(embeds.dtype), embeds]), None
+            return embeds
+
         if self.layout == "prefix":
             chunk = list(conds)
             if not chunk:
                 return
-            logits = step(torch.cat([torch.stack(chunk), embed(BOS)]))
+            logits = step(with_speaker(torch.cat([torch.stack(chunk), embed(BOS)])))
         else:
             logits = None
             while chunk := list(islice(conds, self.read)):
-                logits = step(torch.stack(chunk))
+                logits = step(with_speaker(torch.stack(chunk)))
                 for _ in range(self.write):
                     token = sample(logits, allow_eos=False)
                     yield token

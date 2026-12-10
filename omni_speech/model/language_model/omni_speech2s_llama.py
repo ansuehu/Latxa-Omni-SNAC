@@ -16,7 +16,7 @@ from omni_speech.model.speech_generator.talker import DEFAULT_TALKER_CONFIG
 TALKER_CONFIG_KEYS = (
     'speech_generator_type', 'talker_config', 'talker_layout', 'talker_read',
     'talker_write', 'talker_loss_weight', 'talker_attn_implementation',
-    'tune_speech_generator_only',
+    'tune_speech_generator_only', 'talker_speakers',
 )
 
 
@@ -62,6 +62,7 @@ class OmniSpeech2SLlamaForCausalLM(OmniSpeechLlamaForCausalLM):
         speech: Optional[torch.FloatTensor] = None,
         speech_lengths: Optional[torch.LongTensor] = None,
         tgt_units: Optional[torch.LongTensor] = None,
+        speakers: Optional[torch.LongTensor] = None,
         return_dict: Optional[bool] = None,
         cache_position: Optional[torch.LongTensor] = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
@@ -106,7 +107,7 @@ class OmniSpeech2SLlamaForCausalLM(OmniSpeechLlamaForCausalLM):
                     position_ids=position_ids,
                     use_cache=False,
                 ).last_hidden_state
-            loss = self.speech_generator(hidden, labels, text_embeds.detach(), tgt_units)
+            loss = self.speech_generator(hidden, labels, text_embeds.detach(), tgt_units, speakers)
             logits = None
         else:
             llama_output = LlamaForCausalLM.forward(
@@ -120,7 +121,7 @@ class OmniSpeech2SLlamaForCausalLM(OmniSpeechLlamaForCausalLM):
                 return_dict=True,
             )
             talker_loss = self.speech_generator(
-                llama_output.hidden_states[-1], labels, text_embeds, tgt_units
+                llama_output.hidden_states[-1], labels, text_embeds, tgt_units, speakers
             )
             loss = llama_output.loss + talker_loss * self.config.talker_loss_weight
             logits = llama_output.logits

@@ -152,7 +152,7 @@ Stage 1 is multi-task. Each row is a conversation whose user turns are audio:
 
 The LLM generation scripts (`generate_latxa_answers.py`, `translate_eu_en.py`, `expand_instructions.py`, `followups/generate_followups.py`, `paralinguistics/generate_emotion_replies.py`) run Latxa-70B with [vLLM](https://github.com/vllm-project/vllm) in a separate environment.
 
-See [docs/MULTITASK.md](docs/MULTITASK.md) and [docs/PARALINGUISTICS.md](docs/PARALINGUISTICS.md) for the design.
+See [docs/plans/MULTITASK.md](docs/plans/MULTITASK.md) and [docs/plans/PARALINGUISTICS.md](docs/plans/PARALINGUISTICS.md) for the design.
 
 ## Evaluation
 

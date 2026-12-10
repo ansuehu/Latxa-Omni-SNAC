@@ -1,6 +1,6 @@
 # Ideal setup for Latxa-Omni-SNAC
 
-This is the setup I'd aim for if time and compute were no object. Each item is followed by why it matters and where the current setup differs. The staged schedule is in [TRAINING_PLAN.md](TRAINING_PLAN.md); this file covers the **choices**: which data, which targets, which models, which thresholds.
+This is the setup I'd aim for if time and compute were no object. Each item is followed by why it matters and where the current setup differs. The staged schedule is in [TRAINING_PLAN.md](../archive/TRAINING_PLAN.md) (archived); this file covers the **choices**: which data, which targets, which models, which thresholds.
 
 Section 0 is the current status (updated 2026-11-10). Section 6 is what to do next, and section 7 lists new ideas that are not in the plan yet.
 

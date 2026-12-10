@@ -11,8 +11,8 @@ assistant turn whose text is unchanged gets that run's audio hard-linked into
 
 default (omnivoice python, one shard per array task): synthesize every assistant
 turn of ``input/shardXX.jsonl`` with the ``--answer-speaker`` voice at 24 kHz
-(OmniVoice's native rate, which SNAC also uses). Numbers are spelled out first;
-turns that still contain digits are skipped. Writes
+(OmniVoice's native rate, which SNAC also uses). Numbers, and for Basque also
+Roman numerals, are spelled out first; turns that still contain digits are skipped. Writes
 ``wav/<id>/<id>-<n>-assistant.flac`` and ``metadata/shardXX.speech.jsonl`` in
 the layout ``Latxa-Omni/.../omnivoice/asr_wer.py`` reads (only assistant turns
 carry "speech"). Resumable: existing files are not synthesized again.
@@ -118,6 +118,11 @@ def synthesize(args) -> None:
     from synthesize_omnivoice_test import (
         Turn, audible, load_reference_audio, read_refs_tsv, retry_short_text, safe_id,
     )
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from basque_roman import spell_roman
+
+    # Roman numerals are spelled in Basque, so only for Basque text.
+    roman = spell_roman if args.language == "eu" else (lambda text: text)
 
     shard = shard_name(args)
     ref = read_refs_tsv(args.refs_tsv)[args.answer_speaker]
@@ -132,7 +137,7 @@ def synthesize(args) -> None:
                 turn["from"] = "human" if turn["role"] == "user" else "gpt"
                 if turn["role"] != "assistant":
                     continue
-                tts_text = spell_numbers(turn["text"].strip())
+                tts_text = spell_numbers(roman(turn["text"].strip()))
                 if any(c.isdigit() for c in tts_text):
                     failures.append((item_id, index, "unspellable digits"))
                     continue
