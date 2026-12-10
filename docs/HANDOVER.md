@@ -85,7 +85,7 @@ Start with [`README.md`](../README.md) for setup and commands, [`AGENTS.md`](../
 | `docs/archive/` | Superseded plans and finished reviews, kept as history: the original `TRAINING_PLAN.md`, `QWEN_OMNI_PLAN.md`, `INSTRUCTIONS_REVIEW.md`, `shorten_examples.md` |
 | `claude_scratch/` | One-off scripts and probes, kept out of git only by this checkout's `.git/info/exclude`. Several Qwen evaluation launchers and the workbook builder live here. |
 
-`main` ends at 584d25e (2026-11-14). Everything since is committed on the branch `handover-docs-multispeaker` (2026-12-10), not yet merged into `main` or pushed.
+All work up to 2026-12-10 is committed on `main` (fd63119).
 
 ## Data
 
@@ -184,7 +184,7 @@ Other findings:
 
 ## Work in progress
 
-All work since 2026-11-14 is committed on the branch `handover-docs-multispeaker`, not yet merged into `main` or pushed. No SLURM jobs are running.
+All of this is committed on `main` (fd63119, 2026-12-10). No SLURM jobs are running.
 
 | Area | Files | State |
 | --- | --- | --- |
@@ -195,7 +195,7 @@ All work since 2026-11-14 is committed on the branch `handover-docs-multispeaker
 | Code-switching data | `dataset_generation/codeswitch/` | Done; 30,000 sentences, 28,059 kept. |
 | Extra voices | `dataset_generation/speakers/` | Done; built `dataset_snac_multispk`. |
 
-The docs reorganisation and the guides (2026-12-10) are on the same branch. `.gradio/` and `claude_scratch/` should stay out of git.
+The docs reorganisation and the guides are in the same commit. `.gradio/` and `claude_scratch/` should stay out of git.
 
 ## Known issues and gotchas
 
@@ -234,7 +234,7 @@ The first three tasks secure what exists; the rest follow [`plans/IDEAL_SETUP.md
 
 **Secure what exists**
 
-- [ ] Merge the branch `handover-docs-multispeaker` into `main` and push it to GitHub.
+- [ ] Push `main` to GitHub, if that hasn't been done yet.
 - [ ] Evaluate the multi-speaker talker 59016 end to end (`e2e_generate` → `e2e_score` → `e2e_quality` → `e2e_judge`) against talker 57634. Its voice check (`speaker_test.py`) has already run; the outputs are in `/scratch/andoni.sudupe/speaker_test/59016-checkpoint-*`.
 - [ ] Evaluate the published thinker 57592-15542, or note on the model card that its numbers are for 14750.
 - [ ] Copy the Git-ignored Qwen launchers from `claude_scratch/` into `omni_speech/`, so the Qwen results can be reproduced from the repo.
